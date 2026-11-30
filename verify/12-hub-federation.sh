@@ -4,20 +4,29 @@
 # first. The SSAR check impersonates the user, so it passes before anyone has signed in; the token
 # chain itself (silent login through the OSAC UI proxy) is verified against a live deployment with
 # the OSAC-8173 verification kit, not here.
+#
+# Stock shape: RHBK operator Keycloak in $KEYCLOAK_NS with Route maas-keycloak (override with
+# KEYCLOAK_ROUTE). Labs that run a plain Deployment Keycloak (e.g. sno-01 F2-lab) or a different
+# route name must set KEYCLOAK_ROUTE / KEYCLOAK_NS to match, or the same-host issuer assert below
+# will fail even when federation is otherwise correct.
 source "$(dirname "$0")/lib.sh"
 ns=$KEYCLOAK_NS idp=osac realm=osac user=provider-admin
+kc_route=${KEYCLOAK_ROUTE:-maas-keycloak}
 info=ai-grid-hub-info
 issuer=$(kc $HOST get configmap $info -n ai-grid-policies -o jsonpath='{.data.osacIssuer}')
 uat "federation info recorded" "run bootstrap/37-hub-federation.sh first" bash -c "[[ -n $issuer ]]"
 uat "realm import done" "keycloakrealmimport/$realm not Done: Argo CD app keycloak out of sync, or Secret ai-grid-hub-federation missing (bootstrap/37-hub-federation.sh)" \
   bash -c "[[ \$(kc $HOST get keycloakrealmimport/$realm -n $ns -o jsonpath='{.status.conditions[?(@.type==\"Done\")].status}') == True ]]"
-uat "IdP on the hub" "IdP $idp not in oauth cluster (bootstrap/37-hub-federation.sh)" \
+uat "IdP name present on the hub" "IdP $idp not in oauth cluster (bootstrap/37-hub-federation.sh)" \
   bash -c "kc $HOST get oauth cluster -o json | jq -e '.spec.identityProviders[] | select(.name == \"$idp\" and .type == \"OpenID\")' >/dev/null"
-# The same-Keycloak-host condition the silent flow depends on: the IdP's issuer must be the
-# Keycloak this hub runs (realm $realm under route maas-keycloak), or the browser's OSAC session
-# cookies will not apply and single-login degrades to a login form.
-uat "issuer is the hub's Keycloak" "IdP issuer ($idp) is not realm $realm under the hub's maas-keycloak route: the silent SSO precondition (same Keycloak host and realm) fails" \
-  bash -c "kc $HOST get oauth cluster -o json | jq -e --arg i \"\$issuer\" '.spec.identityProviders[] | select(.name == \"$idp\") | .openID.issuer == \$i' >/dev/null && [[ \$issuer == https://\$(kc $HOST get route maas-keycloak -n $ns -o jsonpath='{.spec.host}')/realms/$realm ]]"
+# Same-Keycloak-host precondition for silent SSO (OSAC-8173): the hub OAuth IdP issuer must equal
+# the recorded osacIssuer AND that issuer must be this hub's Keycloak route + /realms/$realm.
+# If they diverge, the browser's OSAC session cookies will not apply and single-login degrades
+# to a login form.
+uat "IdP issuer matches recorded osacIssuer" "IdP $idp openID.issuer != ConfigMap $info osacIssuer ($issuer): rerun bootstrap/37-hub-federation.sh" \
+  bash -c "kc $HOST get oauth cluster -o json | jq -e --arg i \"\$issuer\" '.spec.identityProviders[] | select(.name == \"$idp\") | .openID.issuer == \$i' >/dev/null"
+uat "osacIssuer is this hub's Keycloak realm" "osacIssuer ($issuer) is not https://<route $kc_route in $ns>/realms/$realm: same-host SSO precondition fails (set KEYCLOAK_ROUTE if the lab route is not maas-keycloak)" \
+  bash -c "[[ \$issuer == https://\$(kc $HOST get route $kc_route -n $ns -o jsonpath='{.spec.host}')/realms/$realm ]]"
 uat "realm discovery answers" "realm $realm is not serving: check the Keycloak deployment" \
   bash -c "curl -fsS \"\$issuer/.well-known/openid-configuration\" | jq -e --arg i \"\$issuer\" '.issuer == \$i' >/dev/null"
 uat "authentication operator available" "clusteroperator authentication not Available after the OAuth patch" \
@@ -33,7 +42,7 @@ uat "federated user is a provider admin" "oc auth can-i post /ai-grid/provider-c
 # The user check queries the realm itself (not just Secret ai-grid-test-users):
 # a deleted realm user with the password Secret still present would otherwise
 # pass. Admin login follows bootstrap/37's pattern — password piped, not argv.
-kh=$(kc $HOST get route maas-keycloak -n $ns -o jsonpath='{.spec.host}')
+kh=$(kc $HOST get route $kc_route -n $ns -o jsonpath='{.spec.host}')
 au=$(kc $HOST get secret maas-keycloak-initial-admin -n $ns -o jsonpath='{.data.username}' | base64 -d)
 ap=$(kc $HOST get secret maas-keycloak-initial-admin -n $ns -o jsonpath='{.data.password}' | base64 -d)
 vtok=$(printf %s "$ap" | curl -fsS -d grant_type=password -d client_id=admin-cli --data-urlencode "username=$au" \
