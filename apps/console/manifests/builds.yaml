@@ -18,7 +18,7 @@ apiVersion: build.openshift.io/v1
 kind: BuildConfig
 metadata: { name: ai-grid-provider-console }
 spec:
-  source: { git: { uri: https://github.com/ai-grid-cloud/ai-grid-provider-console.git, ref: 92b765c769c6c40d364d982a4213f5dd12d8dc67 } }
+  source: { git: { uri: https://github.com/ai-grid-cloud/ai-grid-provider-console.git, ref: 353be4d57210f4f8f278972dd7ec7c3b070910ea } }
   strategy: { dockerStrategy: { dockerfilePath: Dockerfile } }
   output: { to: { kind: ImageStreamTag, name: "ai-grid-provider-console:latest" } }
   resources: { requests: { cpu: "1", memory: 2Gi }, limits: { memory: 6Gi } }
@@ -28,7 +28,7 @@ apiVersion: build.openshift.io/v1
 kind: BuildConfig
 metadata: { name: ai-grid-backend }
 spec:
-  source: { git: { uri: https://github.com/ai-grid-cloud/ai-grid-provider-backend.git, ref: 9827991a2a6c37d80455f7340a46421be1b2dbcc } }
+  source: { git: { uri: https://github.com/ai-grid-cloud/ai-grid-provider-backend.git, ref: eb1acde5a4825a524b86ee774d2d3db6f444b17c } }
   strategy:
     dockerStrategy:
       dockerfilePath: Containerfile

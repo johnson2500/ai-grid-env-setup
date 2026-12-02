@@ -9,12 +9,14 @@ spec:
   # Pinned, not main: the chart includes ClusterRoleBindings that Argo CD applies with cluster-admin, so
   # a change to what runs on the hub is a reviewed commit here. Bump it with the image pins in
   # values.yaml and the refs in manifests/builds.yaml, all to the same commits.
-  # Now: console main at 92b765c, the merge of PR 41 (the chart); the console image and the console
-  # build ref are the same commit. The backend stays at 9827991, the backend commit console main's
-  # vendored proto (mock/proto/upstream/COMMIT) names.
+  # Now: console main at 353be4d, the image cluster-gitops runs (2e78506); the console image and the
+  # console build ref are the same commit. The backend moves to eb1acde with it, the backend commit
+  # that console main's vendored proto names (cluster-gitops: "console 353be4d, backend stays
+  # eb1acde"). Bumped from 92b765c, which predates the provider-admin gate fix (5bae8ed): every
+  # authenticated hub user was provider-admin on the old image.
   chart:
     repoURL: https://github.com/ai-grid-cloud/ai-grid-provider-console.git
-    targetRevision: 92b765c769c6c40d364d982a4213f5dd12d8dc67
+    targetRevision: 353be4d57210f4f8f278972dd7ec7c3b070910ea
     path: charts/ai-grid-provider-console
     releaseName: ai-grid-provider-console
   destination:
