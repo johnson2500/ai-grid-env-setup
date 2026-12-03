@@ -66,8 +66,11 @@ spec:
       restartPolicy: Never
       containers:
         - name: credentials
-          # The cluster's own oc, so it matches the cluster version.
-          image: image-registry.openshift-image-registry.svc:5000/openshift/cli:latest
+          # The cluster's own oc, so it matches the cluster version. Pulled from the public
+          # registry: the hub's internal image registry runs without a storage backend, so
+          # image-registry.openshift-image-registry.svc:5000 is unreachable (image-registry CO
+          # degraded) and the hook job sat in ImagePullBackOff, blocking the whole app's sync.
+          image: registry.access.redhat.com/openshift/cli:latest
           command:
             - /bin/bash
             - -ec
