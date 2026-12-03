@@ -9,6 +9,15 @@
 backend:
   clusterWrites: true
 
+# The Monitoring page's Perses relay (charts/ai-grid-provider-console/values.yaml documents the keys):
+# the dashboards in this project's dashboard-*-admin objects are the page's tabs. Perses sends the
+# signed-in admin's hub token on to the datasources it queries, so only provider admins may write them.
+console:
+  perses:
+    url: https://perses.openshift-cluster-observability-operator.svc:8080
+    project: redhat-ods-monitoring
+    caFile: /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt
+
 # Default image source: ghcr.io/ai-grid-cloud, the packages the repositories' GitHub Actions publish to
 # from main (console PR 32, backend PR 8).
 # Pin sha-<full commit> and its digest: tags can be overwritten, so the digest is what's deployed, and the
@@ -26,9 +35,9 @@ images:
     digest: sha256:1a5f6e220362aa2077026bb7e3091c38f80aac861fa060b08045e58e783d5bc5
   console:
     repository: ghcr.io/ai-grid-cloud/ai-grid-provider-console
-    tag: sha-92b765c769c6c40d364d982a4213f5dd12d8dc67
-    digest: sha256:da32131e761eae9eb8d36edaaab199c5dff0ab07db5de4509a051e3d43821053
+    tag: sha-353be4d57210f4f8f278972dd7ec7c3b070910ea
+    digest: sha256:c557677a65eabb5da72cbb85ee329b69d40e0251029e5c3ccbfd62a159cd3497
   backend:
     repository: ghcr.io/ai-grid-cloud/ai-grid-provider-backend
-    tag: sha-9827991a2a6c37d80455f7340a46421be1b2dbcc
-    digest: sha256:7b8842f9e1594d22a3f730e8a535e183d167954db5b38a002d001621a159f690
+    tag: sha-eb1acde5a4825a524b86ee774d2d3db6f444b17c
+    digest: sha256:70a937d52c9e08d738653cd43d6d887630ceac03e892090ba8dfee04cdf84226

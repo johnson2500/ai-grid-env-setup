@@ -43,6 +43,78 @@ backend addresses (`modelBackendIP`, `providerIP`) assume the default `172.30.0.
 `make all` is `hub` then `spokes`; it doesn't add any cluster to the grid. Every script is safe to rerun (`make all` on the built hub,
 2026-10-19: no changes, `make verify` ALL PASS).
 
+### OSAC single-login federation (hub)
+
+`make federation` (after `make hub`, and `make console` for the ClusterRole) turns the Phase 0 spike
+into a rerunnable step: Keycloak realm `osac` (Argo CD imports
+`apps/keycloak/manifests/realm-osac.yaml` once Secret `ai-grid-hub-federation` exists), an OIDC
+identity provider `osac` on the hub's OpenShift OAuth federating to it, a `provider-admin` test user
+in realm group `ai-grid-provider-admins` (the realm emits a `groups` claim; OpenShift syncs it into a
+Group at login), the ClusterRoleBinding that makes that group's members provider admins, and — when
+`OSAC_PROXY_REDIRECTS` lists the OSAC UI proxy's exact callback URIs
+(`https://<osac-ui-host>/api/grids/<grid-id>/callback`) — the `ai-grid-proxy` OAuthClient with its
+secret in Secret `ai-grid-proxy-oauth`. This is what the OSAC UI proxy's grid package (OSAC-8173)
+exchanges an OSAC session against. `verify/12-hub-federation.sh` checks it, including the
+same-Keycloak-host condition the silent login depends on; the browser token chain itself is verified
+with the OSAC-8173 kit against a live OSAC UI, not here. For the real OSAC realm, see
+[OSAC federation in production mode](#osac-federation-in-production-mode-osac-8563) below.
+
+### OSAC federation in production mode (OSAC-8563)
+
+Production points the IdP at the real OSAC realm on the OSAC management cluster's Keycloak — a
+different host from the hub's — instead of the stand-in realm on the hub's own Keycloak. The
+hub-side IdP shape is identical; what changes is where the trust material comes from: it is handed
+off into pre-existing Secrets instead of minted from the hub Keycloak.
+
+```bash
+OSAC_ISSUER=https://<osac-keycloak>/realms/<realm> make federation   # then, same env:
+OSAC_ISSUER=https://<osac-keycloak>/realms/<realm> bash verify/12-hub-federation.sh
+```
+
+Prerequisites, before the run:
+
+1. **OSAC realm client** `openshift-oauth-osac`: confidential, client-secret auth, redirect URI
+   `https://oauth-openshift.<hub apps domain>/oauth2callback/osac`, and the
+   `oidc-group-membership-mapper` protocol mapper emitting the `groups` claim (claim.name
+   `groups`, `full.path` false, on the id_token and UserInfo). The OSAC team owns the real realm;
+   `apps/keycloak/manifests/realm-osac.yaml` models the exact shape to replicate. The realm also
+   needs the group `ai-grid-provider-admins`, whose members are the provider admins.
+2. **Trust material into the hub**, in namespace `openshift-config`: Secret `osac-federation`
+   (key `clientSecret`, the OSAC client's secret) and ConfigMap `osac-federation-ca` (key
+   `ca.crt`, the OSAC Keycloak's CA — OpenShift's `openID.ca` reads a ConfigMap, not a Secret).
+   Override the names with `OSAC_FEDERATION_SECRET` / `OSAC_FEDERATION_CA`. The script refuses
+   to run without them.
+3. Optional: `OSAC_CA_FILE=<CA file>` when the OSAC Keycloak's certificate is not in the system
+   trust of the machine running the script — used only for the discovery preflight; the OAuth
+   server itself always trusts the `osac-federation-ca` ConfigMap.
+
+In production mode the stand-in realm import, the test user, and the router-CA copy are all
+skipped (production users come from the OSAC realm). `verify/12` in the same mode drops the
+same-host assert and instead checks the IdP issuer equals `OSAC_ISSUER` and the recorded
+`osacIssuer`, and that realm discovery answers.
+
+**Groups sync at login only.** A provider removed from `ai-grid-provider-admins` in the realm
+keeps their hub token until it expires and their OpenShift Group membership until their next
+login — bounded by the existing token TTLs (8 h proxy cap, 24 h hub expiry), and the BFF's
+TokenReview and SSAR checks run per-request against the token minted at login.
+
+### OSAC UI proxy grids config (per grid)
+
+`make grids-config` (after `make console` and `make federation` with this grid's callback in
+`OSAC_PROXY_REDIRECTS`) writes the OSAC UI proxy's `grids.json` from this hub's live state — the
+provider console route, the hub OAuth server, the `ai-grid-proxy` OAuthClient secret, and the IdP
+name:
+
+```
+GRID_ID=sno-01 GRIDS_OUT=/tmp/grids.json make grids-config
+```
+
+`GRID_ID` is the OSAC UI's name for this hub and must match the callback URI the OAuthClient was
+created with. Several grids merge into one file: run it per hub checkout with the same `GRIDS_OUT`
+(entries replace by grid ID). The file carries the OAuthClient secret — hand it to the OSAC UI as
+`GRIDS_CONFIG_FILE` and never commit it. Without `GRIDS_OUT` the single entry prints to stdout,
+secret included: it belongs in the operator's terminal, never in a log.
+
 ### Moving spokes to a new nightly
 
 Every nightly build is published as the same version, `rhods-operator.3.6.0`, so changing `catalogImage`
@@ -421,3 +493,13 @@ Each is in git with a comment where it applies; the plan's ledger has the detail
   the spoke's Redis; Kuadrant owns the rest, and teardown never deletes it.
 - **ACM observability add-on** (`ClusterManagementAddOn multicluster-observability-addon`): Policy
   `rhai-metrics-hub` adds the `rhai-metrics` ScrapeConfig to its configs with `musthave`.
+- **OAuth cluster** (`oauth cluster`): `bootstrap/37-hub-federation.sh` merge-patches
+  `spec.identityProviders`, keeping every existing provider and replacing only a previous `osac`
+  entry. The authentication operator owns the object; a cluster upgrade or reconfiguration that
+  rewrites identityProviders drops the entry — rerun `make federation`. The script also copies the
+  router's CA (ConfigMap `openshift-config-managed/router-ca`) to `openshift-config/osac-federation-ca`
+  for the IdP's `openID.ca`, because a ConfigMap in `openshift-config-managed` can't be referenced
+  from the OAuth spec directly. In production mode (`OSAC_ISSUER`) the same patch instead references
+  the pre-existing Secrets `OSAC_FEDERATION_SECRET` / `OSAC_FEDERATION_CA`, and both the client
+  secret and the CA copy are skipped (see
+  [OSAC federation in production mode](#osac-federation-in-production-mode-osac-8563)).
