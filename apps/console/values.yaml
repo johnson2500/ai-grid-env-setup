@@ -9,6 +9,15 @@
 backend:
   clusterWrites: true
 
+# The Monitoring page's Perses relay (charts/ai-grid-provider-console/values.yaml documents the keys):
+# the dashboards in this project's dashboard-*-admin objects are the page's tabs. Perses sends the
+# signed-in admin's hub token on to the datasources it queries, so only provider admins may write them.
+console:
+  perses:
+    url: https://perses.openshift-cluster-observability-operator.svc:8080
+    project: redhat-ods-monitoring
+    caFile: /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt
+
 # Default image source: ghcr.io/ai-grid-cloud, the packages the repositories' GitHub Actions publish to
 # from main (console PR 32, backend PR 8).
 # Pin sha-<full commit> and its digest: tags can be overwritten, so the digest is what's deployed, and the
